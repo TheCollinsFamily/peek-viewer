@@ -73,7 +73,10 @@ class ImageViewer(ResizeMixin, QWidget):
     def _stop_movie(self):
         if self._movie:
             self._movie.stop()
-            self._label.setMovie(None)
+            try:
+                self._movie.frameChanged.disconnect(self._on_movie_frame)
+            except (RuntimeError, TypeError):
+                pass
             self._movie.deleteLater()
             self._movie = None
 
@@ -86,21 +89,19 @@ class ImageViewer(ResizeMixin, QWidget):
                 movie = QMovie(str(file_path))
                 if movie.isValid():
                     # frameCount() may return 0 before caching; treat all valid GIFs as animated
+                    # Frames are painted through _render (like a still) so the
+                    # wheel zoom and drag pan work on GIFs too; a QLabel.setMovie
+                    # only ever showed the movie fitted and ignored both.
                     self._pixmap = None
                     self._movie = movie
                     self._movie.setCacheMode(QMovie.CacheMode.CacheAll)
                     from peek.grid_view import _movie_native_size
                     self._movie_size = _movie_native_size(movie, file_path)
-                    w, h = self.width(), self.height()
-                    if w > 0 and h > 0:
-                        from PySide6.QtCore import QSize
-                        fw, fh = fit_size(self._movie_size[0], self._movie_size[1], w, h)
-                        self._movie.setScaledSize(QSize(fw, fh))
-                    self._label.setGeometry(0, 0, max(w, 1), max(h, 1))
-                    self._label.setMovie(self._movie)
-                    self._movie.start()
                     self._zoom = 1.0
                     self._pan_offset = QPoint(0, 0)
+                    self._movie.frameChanged.connect(self._on_movie_frame)
+                    self._movie.start()
+                    self._on_movie_frame()
                     return
             except Exception:
                 pass
@@ -125,8 +126,20 @@ class ImageViewer(ResizeMixin, QWidget):
             self._label.setText(f"Error loading image:\n{e}")
             self._label.setStyleSheet("color: #ff4444; font-size: 14px;")
 
+    def _on_movie_frame(self, *_):
+        if not self._movie:
+            return
+        frame = self._movie.currentPixmap()
+        if frame.isNull():
+            return
+        self._pixmap = frame
+        self._render()
+
     def _render(self, force_smooth=False):
         if not self._pixmap:
+            return
+        if self._movie:
+            self._render_movie_frame()
             return
         w, h = self.width(), self.height()
         fw, fh = fit_size(self._pixmap.width(), self._pixmap.height(), w, h)
@@ -147,6 +160,27 @@ class ImageViewer(ResizeMixin, QWidget):
         painter.drawPixmap(x, y, scaled)
         painter.end()
 
+        self._label.setGeometry(0, 0, w, h)
+        self._label.setPixmap(canvas)
+
+    def _render_movie_frame(self):
+        # Painted with a transform rather than pre-scaled: at 20x zoom a
+        # pre-scaled copy of every frame would be huge; the painter only
+        # draws the part that is on screen.
+        from PySide6.QtCore import QRect
+        w, h = self.width(), self.height()
+        fw, fh = fit_size(self._pixmap.width(), self._pixmap.height(), w, h)
+        fw = max(int(fw * self._zoom), 1)
+        fh = max(int(fh * self._zoom), 1)
+        canvas = QPixmap(w, h)
+        canvas.fill(Qt.GlobalColor.black)
+        painter = QPainter(canvas)
+        if not getattr(self, '_resize_active', False):
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        x = (w - fw) // 2 + self._pan_offset.x()
+        y = (h - fh) // 2 + self._pan_offset.y()
+        painter.drawPixmap(QRect(x, y, fw, fh), self._pixmap)
+        painter.end()
         self._label.setGeometry(0, 0, w, h)
         self._label.setPixmap(canvas)
 
@@ -181,13 +215,7 @@ class ImageViewer(ResizeMixin, QWidget):
         self._raise_grab_handle()
         w, h = self.width(), self.height()
         self._label.setGeometry(0, 0, w, h)
-        if self._movie:
-            from PySide6.QtCore import QSize
-            mw, mh = getattr(self, '_movie_size', (w, h))
-            fw, fh = fit_size(mw, mh, w, h)
-            self._movie.setScaledSize(QSize(fw, fh))
-        else:
-            self._render()
+        self._render()
 
     def keyPressEvent(self, event):
         key = event.key()
