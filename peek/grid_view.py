@@ -142,9 +142,13 @@ class GridCell(QFrame):
                     self._movie = movie
                     self._movie.setCacheMode(QMovie.CacheMode.CacheAll)
                     self._movie_size = _movie_native_size(movie, self.file_path)
-                    label.setMovie(self._movie)
-                    self._movie.start()
+                    # Frames are scaled here, never with setScaledSize: with
+                    # CacheAll, QMovie keeps each frame at the size it was first
+                    # decoded at, so after a resize every loop restart snapped
+                    # back to the old size (Dec 14 2026).
                     self._pixmap = None
+                    self._movie.frameChanged.connect(self._on_movie_frame)
+                    self._movie.start()
                     _log.info(f"CELL GIF: movie started, state={self._movie.state()}")
                     return
             except Exception as e:
@@ -160,6 +164,20 @@ class GridCell(QFrame):
             self._pixmap = None
             label.setText("Error")
             label.setStyleSheet("color: #ff4444; border: none;")
+
+    def _on_movie_frame(self, *_):
+        movie = getattr(self, '_movie', None)
+        if movie is None or not hasattr(self, '_label'):
+            return
+        frame = movie.currentPixmap()
+        if frame.isNull():
+            return
+        w, h = self.width(), self.height()
+        if w <= 0 or h <= 0:
+            return
+        fw, fh = fit_size(frame.width(), frame.height(), w, h)
+        self._label.setPixmap(frame.scaled(fw, fh, Qt.AspectRatioMode.KeepAspectRatio,
+                                           Qt.TransformationMode.SmoothTransformation))
 
     def _setup_video(self):
         _log.debug(f"CELL: _setup_video start for {self.file_path}")
@@ -190,10 +208,7 @@ class GridCell(QFrame):
         if hasattr(self, "_label"):
             self._label.setGeometry(0, 0, w, h)
             if getattr(self, '_movie', None):
-                from PySide6.QtCore import QSize
-                mw, mh = getattr(self, '_movie_size', (w, h))
-                fw, fh = fit_size(mw, mh, w, h)
-                self._movie.setScaledSize(QSize(fw, fh))
+                self._on_movie_frame()
             elif self._pixmap:
                 # Fast scaling during active resize/drag, smooth otherwise.
                 # Never skip: a skipped first render leaves the cell black.
@@ -257,6 +272,10 @@ class GridCell(QFrame):
             self._player.stop()
         if getattr(self, '_movie', None):
             self._movie.stop()
+            try:
+                self._movie.frameChanged.disconnect(self._on_movie_frame)
+            except (RuntimeError, TypeError):
+                pass
 
 
 class GridView(ResizeMixin, QWidget):
@@ -786,10 +805,7 @@ class GridView(ResizeMixin, QWidget):
             cell._label.setGeometry(0, 0, w, h)
             cell._label.show()
             if getattr(cell, '_movie', None):
-                from PySide6.QtCore import QSize
-                mw, mh = getattr(cell, '_movie_size', (w, h))
-                fw, fh = fit_size(mw, mh, w, h)
-                cell._movie.setScaledSize(QSize(fw, fh))
+                cell._on_movie_frame()
             elif cell._pixmap:
                 fw, fh = fit_size(cell._pixmap.width(), cell._pixmap.height(), w, h)
                 scaled = cell._pixmap.scaled(fw, fh, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
