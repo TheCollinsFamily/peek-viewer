@@ -10,10 +10,11 @@ from PySide6.QtWidgets import (
 )
 from PIL import Image
 
+from peek import zipsource
 from peek.utils import is_image, is_video, fit_size, get_media_files
 from peek.resizable import ResizeMixin, bar_width
 import logging
-_log = logging.getLogger("rfab_viewer")
+_log = logging.getLogger('rfab_viewer')
 
 _GAP = 2
 _DRAG_THRESHOLD = 12
@@ -744,7 +745,11 @@ class GridView(ResizeMixin, QWidget):
             self._focused_cell_idx = idx
 
         cell = self._cells[idx]
-        current_path = cell.file_path
+        current_path = zipsource.mapped(cell.file_path)
+        if current_path == cell.file_path and zipsource.is_zip_temp(current_path):
+            # Still in Explorer's one-file temp folder: fetch the neighbours, then move
+            zipsource.expand_async(current_path, lambda files, copy: self._navigate_focused(delta))
+            return
         parent_dir = current_path.parent
 
         # Get sorted media files in the same directory
@@ -815,16 +820,15 @@ class GridView(ResizeMixin, QWidget):
             cell._video_widget.show()
 
     def dragEnterEvent(self, event: QDragEnterEvent):
-        if event.mimeData().hasUrls():
+        if zipsource.can_drop(event.mimeData()):
             event.acceptProposedAction()
 
     def dropEvent(self, event: QDropEvent):
-        urls = event.mimeData().urls()
-        new_files = []
-        for url in urls:
-            p = Path(url.toLocalFile())
-            if p.is_file() and (is_image(p) or is_video(p)):
-                new_files.append(p)
+        event.acceptProposedAction()
+        zipsource.handle_drop(event.mimeData(), self._add_dropped)
+
+    def _add_dropped(self, paths):
+        new_files = [p for p in paths if p.is_file() and (is_image(p) or is_video(p))]
         if new_files:
             self._add_files(new_files)
 

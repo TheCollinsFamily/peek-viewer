@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from peek.config import config
+from peek import zipsource
 from peek.utils import (
     get_media_files, get_archive_files, is_image, is_video, is_media, is_archive,
     IMAGE_EXTENSIONS, VIDEO_EXTENSIONS,
@@ -214,7 +215,7 @@ class DropZone(QLabel):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
     def dragEnterEvent(self, event: QDragEnterEvent):
-        if event.mimeData().hasUrls():
+        if zipsource.can_drop(event.mimeData()):
             event.acceptProposedAction()
             self.setStyleSheet(self.styleSheet() + "border-color: #58a6ff; color: #58a6ff; background-color: #0d1f3c;")
 
@@ -225,10 +226,9 @@ class DropZone(QLabel):
     def dropEvent(self, event: QDropEvent):
         self.setStyleSheet("")
         self.setObjectName("dropzone")
-        urls = event.mimeData().urls()
-        paths = [Path(u.toLocalFile()) for u in urls if u.isLocalFile()]
-        if paths and self.files_dropped:
-            self.files_dropped(paths)
+        event.acceptProposedAction()
+        if self.files_dropped:
+            zipsource.handle_drop(event.mimeData(), self.files_dropped)
 
 
 def _app_icon():
@@ -568,6 +568,10 @@ class LauncherWindow(QMainWindow):
 
     # --- File handling ---
 
+    def _start_dir(self):
+        """Where a folder dialog opens: beside the file Home was pressed on."""
+        return zipsource.source_folder(zipsource.last_file)
+
     def _handle_dropped(self, paths):
         files = []
         for p in paths:
@@ -621,7 +625,7 @@ class LauncherWindow(QMainWindow):
             QApplication.quit()
 
     def _open_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "Open Folder")
+        folder = QFileDialog.getExistingDirectory(self, "Open Folder", self._start_dir())
         if folder:
             folder = Path(folder)
             config.add_recent_folder(folder)
@@ -664,7 +668,7 @@ class LauncherWindow(QMainWindow):
     # --- Slideshow ---
 
     def _start_slideshow(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select Folder for Slideshow")
+        folder = QFileDialog.getExistingDirectory(self, "Select Folder for Slideshow", self._start_dir())
         if not folder:
             return
         folder = Path(folder)
@@ -701,7 +705,7 @@ class LauncherWindow(QMainWindow):
     # --- Unzip ---
 
     def _unzip_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select Folder to Unzip")
+        folder = QFileDialog.getExistingDirectory(self, "Select Folder to Unzip", self._start_dir())
         if not folder:
             return
 
@@ -814,7 +818,7 @@ class LauncherWindow(QMainWindow):
 
     def _flatten_folder(self):
         from peek.utils import flatten_folder
-        folder = QFileDialog.getExistingDirectory(self, "Select Folder to Flatten")
+        folder = QFileDialog.getExistingDirectory(self, "Select Folder to Flatten", self._start_dir())
         if not folder:
             return
 
@@ -862,7 +866,7 @@ class LauncherWindow(QMainWindow):
     # --- Duplicate Finder ---
 
     def _find_duplicates(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select Folder to Scan for Duplicates")
+        folder = QFileDialog.getExistingDirectory(self, "Select Folder to Scan for Duplicates", self._start_dir())
         if not folder:
             return
 

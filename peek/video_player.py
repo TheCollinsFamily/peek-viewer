@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QApplication, QMenu, QLabel
 
 from peek.utils import get_media_files, is_video, is_media
 from peek.resizable import ResizeMixin
+from peek import zipsource
 
 
 class VideoPlayer(ResizeMixin, QWidget):
@@ -68,6 +69,7 @@ class VideoPlayer(ResizeMixin, QWidget):
             except ValueError:
                 self._current_index = 0
             self._play_file(file_path)
+            self._walk_zip(file_path)
 
         screen = QApplication.primaryScreen().availableGeometry()
         self.resize(int(screen.width() * 0.7), int(screen.height() * 0.7))
@@ -103,6 +105,18 @@ class VideoPlayer(ResizeMixin, QWidget):
         except ValueError:
             self._current_index = 0
         self._play_file(file_path)
+        self._walk_zip(file_path)
+
+    def _walk_zip(self, file_path):
+        """A lone file out of a zip: give the arrows the rest of the zip."""
+        def ready(files, copy):
+            current = self.current_file()
+            if len(self._file_list) > 1 or str(current) != str(file_path):
+                return
+            self._file_list = [f for f in files if is_video(f)]
+            self._current_index = self._file_list.index(copy)
+        if len(self._file_list) <= 1:
+            zipsource.expand_async(file_path, ready)
 
     def _navigate(self, delta):
         if not self._file_list:
@@ -254,16 +268,15 @@ class VideoPlayer(ResizeMixin, QWidget):
             subprocess.Popen(["xdg-open", str(current.parent)])
 
     def dragEnterEvent(self, event: QDragEnterEvent):
-        if event.mimeData().hasUrls():
+        if zipsource.can_drop(event.mimeData()):
             event.acceptProposedAction()
 
     def dropEvent(self, event: QDropEvent):
-        urls = event.mimeData().urls()
-        new_files = []
-        for url in urls:
-            p = Path(url.toLocalFile())
-            if p.is_file() and is_media(p):
-                new_files.append(p)
+        event.acceptProposedAction()
+        zipsource.handle_drop(event.mimeData(), self._add_dropped)
+
+    def _add_dropped(self, paths):
+        new_files = [p for p in paths if p.is_file() and is_media(p)]
         if new_files:
             self._convert_to_grid(new_files)
 

@@ -8,6 +8,7 @@ A minimal, chromeless desktop app for viewing images and looping videos. No tool
 - **Auto-looping video player** — no controls, no OSD, just video
 - **Grid/collage mode** — multiple files in equal-sized panels
 - **Slideshow mode** — auto-advance with configurable timing
+- **Zips**: open or drag a picture out of a zip browsed in Explorer and walk the whole zip (peek/zipsource.py)
 - **Folder auto-unzip** — extract all ZIPs in a folder with one click
 - **Boss key** — Ctrl+` instantly hides everything
 

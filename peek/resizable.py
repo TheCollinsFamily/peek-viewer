@@ -527,6 +527,12 @@ class ResizeMixin:
         self._btn_bar.show()
 
     def _on_home_clicked(self):
+        from peek import zipsource
+        if hasattr(self, 'current_file'):
+            zipsource.last_file = self.current_file()
+        elif getattr(self, '_cells', None):
+            idx = self._focused_cell_idx
+            zipsource.last_file = self._cells[idx if idx is not None and idx < len(self._cells) else -1].file_path
         # Check for LauncherWindow first
         for w in QApplication.topLevelWidgets():
             if w.__class__.__name__ == 'LauncherWindow':
